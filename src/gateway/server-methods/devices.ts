@@ -29,6 +29,17 @@ function redactPairedDevice(
   };
 }
 
+/** Returns scopes in `requested` that the caller does not currently hold. */
+export function findMissingScopes(
+  requested: string[] | undefined,
+  callerScopes: string[],
+): string[] {
+  const requestedScopes = Array.isArray(requested)
+    ? requested.map((scope) => String(scope).trim()).filter(Boolean)
+    : [];
+  return requestedScopes.filter((scope) => !callerScopes.includes(scope));
+}
+
 export const deviceHandlers: GatewayRequestHandlers = {
   "device.pair.list": async ({ params, respond }) => {
     if (!validateDevicePairListParams(params)) {
@@ -54,7 +65,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  "device.pair.approve": async ({ params, respond, context }) => {
+  "device.pair.approve": async ({ params, respond, context, client }) => {
     if (!validateDevicePairApproveParams(params)) {
       respond(
         false,
@@ -69,6 +80,30 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const { requestId } = params as { requestId: string };
+    const callerScopes = client?.connect?.scopes ?? [];
+    const callerIsAdmin = callerScopes.includes("operator.admin");
+    // Scope ceiling: pairing-only approvers may not mint scopes they do not hold
+    // (prevents operator.pairing → operator.admin via approve of a self-requested pending).
+    if (!callerIsAdmin) {
+      const list = await listDevicePairing();
+      const pending = list.pending.find((entry) => entry.requestId === requestId);
+      if (!pending) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown requestId"));
+        return;
+      }
+      const missing = findMissingScopes(pending.scopes, callerScopes);
+      if (missing.length > 0) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `pairing approval denied: requested scopes exceed caller scopes (${missing.join(", ")})`,
+          ),
+        );
+        return;
+      }
+    }
     const approved = await approveDevicePairing(requestId);
     if (!approved) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown requestId"));
@@ -121,7 +156,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
     );
     respond(true, rejected, undefined);
   },
-  "device.token.rotate": async ({ params, respond, context }) => {
+  "device.token.rotate": async ({ params, respond, context, client }) => {
     if (!validateDeviceTokenRotateParams(params)) {
       respond(
         false,
@@ -140,6 +175,41 @@ export const deviceHandlers: GatewayRequestHandlers = {
       role: string;
       scopes?: string[];
     };
+    const callerScopes = client?.connect?.scopes ?? [];
+    const callerIsAdmin = callerScopes.includes("operator.admin");
+    const callerDeviceId = client?.connect?.device?.id;
+    // Cross-device rotate is an admin control-plane action.
+    if (
+      !callerIsAdmin &&
+      typeof callerDeviceId === "string" &&
+      callerDeviceId.trim() &&
+      callerDeviceId !== deviceId
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "cross-device token rotate requires scope: operator.admin",
+        ),
+      );
+      return;
+    }
+    // Never let a least-privilege caller mint scopes they do not already hold.
+    if (scopes !== undefined && !callerIsAdmin) {
+      const missing = findMissingScopes(scopes, callerScopes);
+      if (missing.length > 0) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `token rotate denied: requested scopes exceed caller scopes (${missing.join(", ")})`,
+          ),
+        );
+        return;
+      }
+    }
     const entry = await rotateDeviceToken({ deviceId, role, scopes });
     if (!entry) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId/role"));
