@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { OpenClawPluginApi, OpenClawPluginToolContext } from "../../../src/plugins/types.js";
-import { createLobsterTool } from "./lobster-tool.js";
+import { __testing, createLobsterTool } from "./lobster-tool.js";
 
 async function writeFakeLobsterScript(scriptBody: string, prefix = "openclaw-lobster-plugin-") {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -243,5 +243,14 @@ describe("lobster plugin tool", () => {
 
     expect(factoryTool(fakeCtx({ sandboxed: true }))).toBeNull();
     expect(factoryTool(fakeCtx({ sandboxed: false }))?.name).toBe("lobster");
+  });
+
+  it("rejects Windows shell metacharacters in agent-controlled argv", () => {
+    expect(() =>
+      __testing.assertSafeWindowsShellArgs(["run", "--mode", "tool", "noop & calc.exe"]),
+    ).toThrow(/shell metacharacters/i);
+    expect(() =>
+      __testing.assertSafeWindowsShellArgs(["resume", "--token", "abc123", "--approve", "yes"]),
+    ).not.toThrow();
   });
 });
