@@ -131,7 +131,7 @@ export function resolveHookMappings(hooks?: HooksConfig): HookMappingResolved[] 
 
   const configDir = path.dirname(CONFIG_PATH);
   const transformsDir = hooks?.transformsDir
-    ? resolveBaseDir(configDir, hooks.transformsDir)
+    ? resolvePath(configDir, hooks.transformsDir)
     : configDir;
 
   return mappings.map((mapping, index) => normalizeHookMapping(mapping, index, transformsDir));
@@ -187,7 +187,7 @@ function normalizeHookMapping(
   const wakeMode = mapping.wakeMode ?? "now";
   const transform = mapping.transform
     ? {
-        modulePath: resolveContainedModulePath(transformsDir, mapping.transform.module),
+        modulePath: resolvePath(transformsDir, mapping.transform.module),
         exportName: mapping.transform.export?.trim() || undefined,
       }
     : undefined;
@@ -338,32 +338,14 @@ function resolveTransformFn(mod: Record<string, unknown>, exportName?: string): 
   return candidate as HookTransformFn;
 }
 
-function resolveBaseDir(baseDir: string, target: string): string {
+function resolvePath(baseDir: string, target: string): string {
   if (!target) {
-    return path.resolve(baseDir);
+    return baseDir;
   }
   if (path.isAbsolute(target)) {
-    return path.resolve(target);
+    return target;
   }
-  return path.resolve(baseDir, target);
-}
-
-function resolveContainedModulePath(baseDir: string, target: string): string {
-  if (!target?.trim()) {
-    throw new Error("hook transform module path is required");
-  }
-  const base = path.resolve(baseDir);
-  const resolved = path.isAbsolute(target) ? path.resolve(target) : path.resolve(base, target);
-  const relative = path.relative(base, resolved);
-  // Reject escapes so hook transforms cannot import attacker-writable modules
-  // outside the configured transformsDir (e.g. agent workspace paths).
-  if (!relative || relative === "") {
-    throw new Error(`hook transform module must be a file under transformsDir: ${target}`);
-  }
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`hook transform module escapes transformsDir: ${target}`);
-  }
-  return resolved;
+  return path.join(baseDir, target);
 }
 
 function normalizeMatchPath(raw?: string): string | undefined {

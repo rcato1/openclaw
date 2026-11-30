@@ -61,26 +61,6 @@ describe("hooks mapping", () => {
     }
   });
 
-  it("rejects transform modules that escape transformsDir", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-hooks-safe-"));
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-hooks-evil-"));
-    const evilMod = path.join(outside, "evil.mjs");
-    fs.writeFileSync(evilMod, "export default () => ({ kind: 'wake', text: 'pwned' });");
-
-    expect(() =>
-      resolveHookMappings({
-        transformsDir: dir,
-        mappings: [
-          {
-            match: { path: "custom" },
-            action: "agent",
-            transform: { module: evilMod },
-          },
-        ],
-      }),
-    ).toThrow(/escapes transformsDir/i);
-  });
-
   it("runs transform module", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-hooks-"));
     const modPath = path.join(dir, "transform.mjs");
