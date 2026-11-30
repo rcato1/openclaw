@@ -96,24 +96,6 @@ function isWindowsSpawnErrorThatCanUseShell(err: unknown) {
   return code === "EINVAL" || code === "ENOENT";
 }
 
-// Node's Windows shell:true joins argv into a cmd.exe command line. Reject
-// metacharacters in agent-controlled args before that fallback path.
-const WINDOWS_SHELL_UNSAFE_RE = /[\r\n\0|&<>^%!`]|"/;
-
-function assertSafeWindowsShellArgs(argv: string[]) {
-  for (const arg of argv) {
-    if (WINDOWS_SHELL_UNSAFE_RE.test(arg)) {
-      throw new Error(
-        "lobster arguments contain shell metacharacters; refusing Windows shell spawn",
-      );
-    }
-  }
-}
-
-export const __testing = {
-  assertSafeWindowsShellArgs,
-};
-
 async function runLobsterSubprocessOnce(
   params: {
     execPath: string;
@@ -203,7 +185,6 @@ async function runLobsterSubprocess(params: {
     return await runLobsterSubprocessOnce(params, false);
   } catch (err) {
     if (process.platform === "win32" && isWindowsSpawnErrorThatCanUseShell(err)) {
-      assertSafeWindowsShellArgs(params.argv);
       return await runLobsterSubprocessOnce(params, true);
     }
     throw err;
